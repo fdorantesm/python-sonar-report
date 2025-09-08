@@ -23,10 +23,9 @@ def get_measures(project):
         out[m["metric"]] = v
     return out
 
-def get_issues(project, author, statuses=("OPEN","CONFIRMED"), branch=None, page_size=500, max_pages=50):
+def get_issues(project, author=None, statuses=("OPEN","CONFIRMED"), branch=None, page_size=500, max_pages=50):
     params = {
         "projects": project,
-        "authors": author,
         "statuses": ",".join(statuses),
         "ps": page_size,
         "p": 1,
@@ -34,6 +33,8 @@ def get_issues(project, author, statuses=("OPEN","CONFIRMED"), branch=None, page
         "additionalFields": "_all",
         "sort": "SEVERITY",
     }
+    if author:
+        params["authors"] = author
     if branch:
         params["branch"] = branch
     j = req("/api/issues/search", params)
@@ -63,9 +64,9 @@ def shorten(s, n=140):
     return s if len(s) <= n else s[: n-1] + "…"
 
 def main():
-    ap = argparse.ArgumentParser(description="Genera un resumen Markdown de SonarCloud SOLO para incidencias de un autor específico.")
+    ap = argparse.ArgumentParser(description="Genera un resumen Markdown de SonarCloud para incidencias (opcionalmente filtradas por autor).")
     ap.add_argument("--project", required=True, help="Project key/id en SonarCloud")
-    ap.add_argument("--author", required=True, help="Email o autor SCM (solo incidencias de este autor)")
+    ap.add_argument("--author", help="Email o autor SCM opcional (filtra incidencias por este autor)")
     ap.add_argument("--branch", help="Rama opcional")
     ap.add_argument("--statuses", default="OPEN,CONFIRMED", help="Comma list. Ej: OPEN,CONFIRMED,REOPENED")
     ap.add_argument("--out", default="sonar-summary.md")
@@ -77,14 +78,19 @@ def main():
     issues, total, facets = get_issues(args.project, args.author, statuses=statuses, branch=args.branch)
 
     # Filtrar incidencias por autor explícitamente (por si la API devuelve más de uno)
-    issues = [it for it in issues if it.get("author") == args.author]
+    if args.author:
+        issues = [it for it in issues if it.get("author") == args.author]
     total = len(issues)
 
     now = datetime.datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
     title = f"# SonarCloud summary · {args.project}\n\nGenerado: {now}\n\n"
     if args.branch:
         title += f"Rama: `{args.branch}`\n\n"
-    title += f"Autor filtrado: `{args.author}` · Status: `{','.join(statuses)}`\n\n"
+    
+    if args.author:
+        title += f"Autor filtrado: `{args.author}` · Status: `{','.join(statuses)}`\n\n"
+    else:
+        title += f"Todos los autores · Status: `{','.join(statuses)}`\n\n"
 
     # Métricas
     metrics_rows = [[k, measures.get(k, "")] for k in [
